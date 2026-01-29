@@ -14,7 +14,6 @@ DB = "database.db"
 GMAIL_EMAIL = os.environ.get("GMAIL_EMAIL")
 GMAIL_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD")
 
-# DO NOT CRASH APP IN PRODUCTION
 if not GMAIL_EMAIL or not GMAIL_PASSWORD:
     print("⚠️ Gmail environment variables not set yet")
 
@@ -30,10 +29,12 @@ def init_db():
         CREATE TABLE IF NOT EXISTS requests (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             sender TEXT,
+            subject TEXT,
             details TEXT,
             status TEXT,
             assigned TEXT,
             timestamp TEXT,
+            received_time TEXT,
             source TEXT,
             message_id TEXT UNIQUE
         )
@@ -68,7 +69,17 @@ def fetch_emails():
                 msg = email.message_from_bytes(msg_data[0][1])
 
                 sender = email.utils.parseaddr(msg.get("From"))[1]
+                subject = msg.get("Subject", "No Subject")
                 message_id = msg.get("Message-ID")
+
+                # received time
+                raw_date = msg.get("Date")
+                try:
+                    received_time = datetime.strptime(
+                        raw_date[:25], "%a, %d %b %Y %H:%M:%S"
+                    ).strftime("%d %b %Y, %I:%M %p")
+                except:
+                    received_time = datetime.now().strftime("%d %b %Y, %I:%M %p")
 
                 body = ""
                 if msg.is_multipart():
@@ -81,14 +92,16 @@ def fetch_emails():
 
                 c.execute("""
                     INSERT INTO requests
-                    (sender, details, status, assigned, timestamp, source, message_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    (sender, subject, details, status, assigned, timestamp, received_time, source, message_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     sender,
+                    subject,
                     body.strip(),
                     "Requested",
                     "",
                     datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    received_time,
                     "Email",
                     message_id
                 ))
@@ -125,17 +138,17 @@ def manager():
     }
 
     for r in data:
-        if r[3] == "Requested":
+        if r[4] == "Requested":
             analytics["requested"] += 1
-        elif r[3] == "In Progress":
+        elif r[4] == "In Progress":
             analytics["in_progress"] += 1
-        elif r[3] == "Completed":
+        elif r[4] == "Completed":
             analytics["completed"] += 1
 
     for emp in ["Employee 1", "Employee 2", "Employee 3"]:
         analytics["per_employee"][emp] = {
-            "completed": sum(1 for r in data if r[4] == emp and r[3] == "Completed"),
-            "active": sum(1 for r in data if r[4] == emp and r[3] != "Completed")
+            "completed": sum(1 for r in data if r[5] == emp and r[4] == "Completed"),
+            "active": sum(1 for r in data if r[5] == emp and r[4] != "Completed")
         }
 
     conn.close()
@@ -181,11 +194,9 @@ def update_status():
     conn.close()
     return redirect(request.referrer)
 
-
-
 @app.route("/download")
 def download():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     df = pd.read_sql("SELECT * FROM requests", conn)
     conn.close()
 
@@ -194,14 +205,12 @@ def download():
         df.to_excel(writer, index=False, sheet_name="Creative Requests")
 
     output.seek(0)
-
     return send_file(
         output,
         download_name="creative_requests.xlsx",
         as_attachment=True,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
-
 
 # ---------- RUN ----------
 if __name__ == "__main__":
