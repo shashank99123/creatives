@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ name }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="layout">
+
+  <aside class="sidebar">
+    <h2 class="logo">✨ CreativeAI</h2>
+    <a class="active">{{ name }}</a>
+    <a href="/">🔄 Switch Role</a>
+  </aside>
+
+  <main class="content">
+    <h1>{{ name }}</h1>
+    <p class="sub">Your assigned creatives</p>
+
+    <div class="card wide">
+      <table class="modern-table">
+        <thead>
+          <tr>
+            <th>Details</th>
+            <th>Status</th>
+            <th>Update</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {% for r in data %}
+          <tr>
+            <td class="truncate">{{ r[2] }}</td>
+            <td>
+              <span class="badge {{ r[3]|lower|replace(' ', '') }}">
+                {{ r[3] }}
+              </span>
+            </td>
+            <td>
+              <form method="post" action="/status" class="assign-form">
+                <input type="hidden" name="id" value="{{ r[0] }}">
+
+                <select name="status" class="select">
+                  <option value="In Progress"
+                    {% if r[3]=="In Progress" %}selected{% endif %}>
+                    In Progress
+                  </option>
+                  <option value="Completed"
+                    {% if r[3]=="Completed" %}selected{% endif %}>
+                    Completed
+                  </option>
+                </select>
+
+                <button class="btn small">Update</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+  </main>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Manager Dashboard</title>
+
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <h2 class="logo">✨ CreativeAI</h2>
+    <a class="active" href="/manager">📊 Dashboard</a>
+    <a href="/download">⬇️ Download Excel</a>
+    <a href="/">🔄 Switch Role</a>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main class="content">
+
+    <!-- TOP BAR -->
+    <div class="top-bar">
+      <div>
+        <h1>Dashboard</h1>
+        <p class="sub">Creative workload & performance overview</p>
+      </div>
+      <a href="/refresh" class="btn">🔄 Refresh Inbox</a>
+    </div>
+
+    <!-- METRIC CARDS -->
+    <div class="cards">
+      <div class="card">
+        <h3>📦 Total Requests</h3>
+        <p class="big">{{ analytics.total }}</p>
+      </div>
+      <div class="card">
+        <h3>🕒 Requested</h3>
+        <p class="big">{{ analytics.requested }}</p>
+      </div>
+      <div class="card">
+        <h3>⚙️ In Progress</h3>
+        <p class="big">{{ analytics.in_progress }}</p>
+      </div>
+      <div class="card">
+        <h3>✅ Completed</h3>
+        <p class="big">{{ analytics.completed }}</p>
+      </div>
+    </div>
+
+    <!-- ANALYTICS (SIDE BY SIDE, MEDIUM SIZE) -->
+    <div class="analytics-grid">
+
+      <div class="card">
+        <h3>📊 Request Status</h3>
+        <div class="chart-box">
+          <canvas id="statusChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>👥 Employee Completion</h3>
+        <div class="chart-box">
+          <canvas id="employeeChart"></canvas>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RECENT REQUESTS -->
+    <div class="card wide">
+      <h3>🧾 Recent Requests</h3>
+
+      <table class="modern-table">
+        <thead>
+          <tr>
+            <th>Source</th>
+            <th>Details</th>
+            <th>Status</th>
+            <th>Assign</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {% for r in data %}
+          <tr>
+            <td>{{ r[6] }}</td>
+            <td class="truncate">{{ r[1] }}</td>
+            <td>
+              <span class="badge {{ r[3]|lower|replace(' ', '') }}">
+                {{ r[3] }}
+              </span>
+            </td>
+            <td>
+              <form method="post" action="/assign" class="assign-form">
+                <input type="hidden" name="id" value="{{ r[0] }}">
+                <select name="employee" class="select">
+                  <option value="" disabled {% if not r[4] %}selected{% endif %}>
+                    Assign employee
+                  </option>
+                  <option value="Employee 1" {% if r[4]=="Employee 1" %}selected{% endif %}>Employee 1</option>
+                  <option value="Employee 2" {% if r[4]=="Employee 2" %}selected{% endif %}>Employee 2</option>
+                  <option value="Employee 3" {% if r[4]=="Employee 3" %}selected{% endif %}>Employee 3</option>
+                </select>
+                <button class="btn small">Assign</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+    </div>
+
+  </main>
+</div>
+
+<!-- PASS DATA TO JS -->
+<script>
+  const analyticsData = {
+    requested: {{ analytics.requested }},
+    in_progress: {{ analytics.in_progress }},
+    completed: {{ analytics.completed }},
+    employee: [
+      {{ analytics.per_employee["Employee 1"].completed }},
+      {{ analytics.per_employee["Employee 2"].completed }},
+      {{ analytics.per_employee["Employee 3"].completed }}
+    ]
+  };
+</script>
+
+<!-- CHARTS -->
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+
+  new Chart(document.getElementById("statusChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["Requested", "In Progress", "Completed"],
+      datasets: [{
+        data: [
+          analyticsData.requested,
+          analyticsData.in_progress,
+          analyticsData.completed
+        ],
+        backgroundColor: ["#9ca3af", "#3b82f6", "#22c55e"],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: {
+        duration: 1600,
+        easing: "easeOutQuart"
+      },
+      plugins: {
+        legend: {
+          position: "bottom"
+        }
+      }
+    }
+  });
+
+  new Chart(document.getElementById("employeeChart"), {
+    type: "bar",
+    data: {
+      labels: ["Employee 1", "Employee 2", "Employee 3"],
+      datasets: [{
+        data: analyticsData.employee,
+        backgroundColor: "#6366f1",
+        borderRadius: 12
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: {
+        duration: 1600,
+        easing: "easeOutQuart"
+      },
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true
+        }
+      }
+    }
+  });
+
+});
+</script>
+
+</body>
+</html>

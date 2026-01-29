@@ -1,0 +1,187 @@
+import os
+import imaplib
+import email
+import sqlite3
+from datetime import datetime
+from flask import Flask, render_template, request, redirect, send_file
+import pandas as pd
+
+app = Flask(__name__)
+DB = "database.db"
+
+# ---------- ENV ----------
+GMAIL_EMAIL = os.environ.get("GMAIL_EMAIL")
+GMAIL_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD")
+
+if not GMAIL_EMAIL or not GMAIL_PASSWORD:
+    raise RuntimeError("Set GMAIL_EMAIL and GMAIL_APP_PASSWORD")
+
+# ---------- DATABASE ----------
+def init_db():
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender TEXT,
+            details TEXT,
+            status TEXT,
+            assigned TEXT,
+            timestamp TEXT,
+            source TEXT,
+            message_id TEXT UNIQUE
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# ---------- EMAIL FETCH ----------
+def fetch_emails():
+    try:
+        mail = imaplib.IMAP4_SSL("imap.gmail.com")
+        mail.login(GMAIL_EMAIL, GMAIL_PASSWORD)
+        mail.select("inbox")
+
+        status, messages = mail.search(None, '(UNSEEN)')
+        if not messages or not messages[0]:
+            mail.logout()
+            return
+
+        conn = sqlite3.connect(DB)
+        c = conn.cursor()
+
+        for num in messages[0].split():
+            try:
+                _, msg_data = mail.fetch(num, "(RFC822)")
+                msg = email.message_from_bytes(msg_data[0][1])
+
+                sender = email.utils.parseaddr(msg.get("From"))[1]
+                message_id = msg.get("Message-ID")
+
+                body = ""
+                if msg.is_multipart():
+                    for part in msg.walk():
+                        if part.get_content_type() == "text/plain":
+                            body = part.get_payload(decode=True).decode(errors="ignore")
+                            break
+                else:
+                    body = msg.get_payload(decode=True).decode(errors="ignore")
+
+                c.execute("""
+                    INSERT INTO requests
+                    (sender, details, status, assigned, timestamp, source, message_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    sender,
+                    body.strip(),
+                    "Requested",
+                    "",
+                    datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "Email",
+                    message_id
+                ))
+
+                mail.store(num, '+FLAGS', '\\Seen')
+
+            except sqlite3.IntegrityError:
+                mail.store(num, '+FLAGS', '\\Seen')
+
+        conn.commit()
+        conn.close()
+        mail.logout()
+
+    except Exception as e:
+        print("Email fetch error:", e)
+
+# ---------- ROUTES ----------
+@app.route("/")
+def home():
+    return render_template("home.html")
+
+@app.route("/manager")
+def manager():
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    data = c.execute("SELECT * FROM requests ORDER BY id DESC").fetchall()
+
+    analytics = {
+        "total": len(data),
+        "requested": 0,
+        "in_progress": 0,
+        "completed": 0,
+        "per_employee": {}
+    }
+
+    for r in data:
+        if r[3] == "Requested":
+            analytics["requested"] += 1
+        elif r[3] == "In Progress":
+            analytics["in_progress"] += 1
+        elif r[3] == "Completed":
+            analytics["completed"] += 1
+
+    for emp in ["Employee 1", "Employee 2", "Employee 3"]:
+        analytics["per_employee"][emp] = {
+            "completed": sum(1 for r in data if r[4] == emp and r[3] == "Completed"),
+            "active": sum(1 for r in data if r[4] == emp and r[3] != "Completed")
+        }
+
+    conn.close()
+    return render_template("manager.html", data=data, analytics=analytics)
+
+@app.route("/refresh")
+def refresh():
+    fetch_emails()
+    return redirect("/manager")
+
+@app.route("/assign", methods=["POST"])
+def assign():
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE requests SET assigned=?, status='Assigned' WHERE id=?",
+        (request.form["employee"], request.form["id"])
+    )
+    conn.commit()
+    conn.close()
+    return redirect("/manager")
+
+@app.route("/employee/<name>")
+def employee(name):
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    data = c.execute(
+        "SELECT * FROM requests WHERE assigned=? ORDER BY id DESC",
+        (name,)
+    ).fetchall()
+    conn.close()
+    return render_template("employee.html", data=data, name=name)
+
+@app.route("/status", methods=["POST"])
+def update_status():
+    conn = sqlite3.connect(DB)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE requests SET status=? WHERE id=?",
+        (request.form["status"], request.form["id"])
+    )
+    conn.commit()
+    conn.close()
+    return redirect(request.referrer)
+
+@app.route("/download")
+def download():
+    conn = sqlite3.connect(DB)
+    df = pd.read_sql("SELECT * FROM requests", conn)
+    conn.close()
+    df.to_excel("creative_requests.xlsx", index=False)
+    return send_file("creative_requests.xlsx", as_attachment=True)
+
+if __name__ == "__main__":
+    app.run(
+    host="0.0.0.0",
+    port=int(os.environ.get("PORT", 5000)),
+    debug=False
+)
