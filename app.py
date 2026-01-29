@@ -13,13 +13,18 @@ DB = "database.db"
 GMAIL_EMAIL = os.environ.get("GMAIL_EMAIL")
 GMAIL_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD")
 
+# DO NOT CRASH APP IN PRODUCTION
 if not GMAIL_EMAIL or not GMAIL_PASSWORD:
-    raise RuntimeError("Set GMAIL_EMAIL and GMAIL_APP_PASSWORD")
+    print("⚠️ Gmail environment variables not set yet")
 
 # ---------- DATABASE ----------
+def get_db():
+    return sqlite3.connect(DB, timeout=10)
+
 def init_db():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     c = conn.cursor()
+    c.execute("PRAGMA journal_mode=WAL;")
     c.execute("""
         CREATE TABLE IF NOT EXISTS requests (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -39,17 +44,21 @@ init_db()
 
 # ---------- EMAIL FETCH ----------
 def fetch_emails():
+    if not GMAIL_EMAIL or not GMAIL_PASSWORD:
+        print("⚠️ Skipping email fetch: env vars missing")
+        return
+
     try:
         mail = imaplib.IMAP4_SSL("imap.gmail.com")
         mail.login(GMAIL_EMAIL, GMAIL_PASSWORD)
         mail.select("inbox")
 
-        status, messages = mail.search(None, '(UNSEEN)')
-        if not messages or not messages[0]:
+        status, messages = mail.search(None, "UNSEEN")
+        if status != "OK" or not messages[0]:
             mail.logout()
             return
 
-        conn = sqlite3.connect(DB)
+        conn = get_db()
         c = conn.cursor()
 
         for num in messages[0].split():
@@ -93,7 +102,7 @@ def fetch_emails():
         mail.logout()
 
     except Exception as e:
-        print("Email fetch error:", e)
+        print("❌ Email fetch error:", e)
 
 # ---------- ROUTES ----------
 @app.route("/")
@@ -102,7 +111,7 @@ def home():
 
 @app.route("/manager")
 def manager():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     c = conn.cursor()
     data = c.execute("SELECT * FROM requests ORDER BY id DESC").fetchall()
 
@@ -138,7 +147,7 @@ def refresh():
 
 @app.route("/assign", methods=["POST"])
 def assign():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     c = conn.cursor()
     c.execute(
         "UPDATE requests SET assigned=?, status='Assigned' WHERE id=?",
@@ -150,7 +159,7 @@ def assign():
 
 @app.route("/employee/<name>")
 def employee(name):
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     c = conn.cursor()
     data = c.execute(
         "SELECT * FROM requests WHERE assigned=? ORDER BY id DESC",
@@ -161,7 +170,7 @@ def employee(name):
 
 @app.route("/status", methods=["POST"])
 def update_status():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     c = conn.cursor()
     c.execute(
         "UPDATE requests SET status=? WHERE id=?",
@@ -173,15 +182,16 @@ def update_status():
 
 @app.route("/download")
 def download():
-    conn = sqlite3.connect(DB)
+    conn = get_db()
     df = pd.read_sql("SELECT * FROM requests", conn)
     conn.close()
     df.to_excel("creative_requests.xlsx", index=False)
     return send_file("creative_requests.xlsx", as_attachment=True)
 
+# ---------- RUN ----------
 if __name__ == "__main__":
     app.run(
-    host="0.0.0.0",
-    port=int(os.environ.get("PORT", 5000)),
-    debug=False
-)
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
