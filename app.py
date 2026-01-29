@@ -3,6 +3,7 @@ import imaplib
 import email
 import sqlite3
 from datetime import datetime
+from io import BytesIO
 from flask import Flask, render_template, request, redirect, send_file
 import pandas as pd
 
@@ -180,13 +181,27 @@ def update_status():
     conn.close()
     return redirect(request.referrer)
 
+
+
 @app.route("/download")
 def download():
-    conn = get_db()
+    conn = sqlite3.connect(DB)
     df = pd.read_sql("SELECT * FROM requests", conn)
     conn.close()
-    df.to_excel("creative_requests.xlsx", index=False)
-    return send_file("creative_requests.xlsx", as_attachment=True)
+
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name="Creative Requests")
+
+    output.seek(0)
+
+    return send_file(
+        output,
+        download_name="creative_requests.xlsx",
+        as_attachment=True,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
 
 # ---------- RUN ----------
 if __name__ == "__main__":
